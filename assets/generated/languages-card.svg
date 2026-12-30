@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="276" height="208" viewBox="0 0 276 208" role="img" aria-label="Top languages for AizenIndex">
+  <title>Top languages</title>
+  <defs>
+    <clipPath id="lang-bar-clip">
+      <rect x="20" y="66" width="236" height="10" rx="5"/>
+    </clipPath>
+  </defs>
+  <style>
+    
+    text {
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card-title {
+      fill: #F2EDE2;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .cjk {
+      font-family: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", "MS PMincho", Georgia, serif;
+    }
+    
+    .lang-name {
+      fill: #C9C2B4;
+      font-size: 10.6px;
+      font-weight: 450;
+    }
+    .lang-pct {
+      font-size: 10.0px;
+      font-weight: 500;
+    }
+    .card-foot {
+      fill: #635E53;
+      font-size: 8.8px;
+      letter-spacing: 0.9px;
+    }
+    @keyframes lang-reveal {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+    .lang-bar-anim {
+      transform-origin: 20px 71px;
+      animation: lang-reveal 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .lang-bar-anim { animation: none !important; transform: scaleX(1); }
+    }
+  </style>
+  <rect x="0.5" y="0.5" width="275.0" height="207.0" rx="10" fill="#0A0B0E" stroke="#242018" stroke-width="1"/>
+  <path d="M7.5 17.0V7.5H17.0M259.0 7.5H268.5V17.0M268.5 191.0V200.5H259.0M17.0 200.5H7.5V191.0" fill="none" stroke="#D4AF37" stroke-opacity="0.40" stroke-width="1.10" stroke-linecap="square"/>
+  <path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" fill="none" stroke="#C8A24B" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" transform="translate(20.00 16.20) scale(0.6250)"/><text x="43.0" y="29.0" class="card-title" font-size="13.5">Top languages</text><line x1="20.0" y1="46.0" x2="256.0" y2="46.0" stroke="#C8A24B" stroke-opacity="0.18" stroke-width="1"/>
+  <rect x="20" y="66" width="236" height="10" rx="5" fill="#141310"/>
+  <g clip-path="url(#lang-bar-clip)">
+    <g class="lang-bar-anim">
+      <rect x="20.00" y="66" width="75.28" height="10" fill="#F0CE75"/><rect x="95.28" y="66" width="75.28" height="10" fill="#D4AF37"/><rect x="170.57" y="66" width="62.30" height="10" fill="#A88332"/><rect x="232.87" y="66" width="8.73" height="10" fill="#78612C"/><rect x="241.60" y="66" width="8.50" height="10" fill="#8A8478"/><rect x="250.10" y="66" width="5.90" height="10" fill="#4D473C"/>
+    </g>
+  </g>
+  <circle cx="23.5" cy="104.5" r="3.4" fill="#F0CE75"/><text x="31.5" y="108.0" class="lang-name">Java</text><text x="132.0" y="108.0" text-anchor="end" class="lang-pct mono" fill="#F2EDE2">31.9%</text><circle cx="23.5" cy="132.5" r="3.4" fill="#D4AF37"/><text x="31.5" y="136.0" class="lang-name">Kotlin</text><text x="132.0" y="136.0" text-anchor="end" class="lang-pct mono" fill="#8A8478">31.9%</text><circle cx="23.5" cy="160.5" r="3.4" fill="#A88332"/><text x="31.5" y="164.0" class="lang-name">C</text><text x="132.0" y="164.0" text-anchor="end" class="lang-pct mono" fill="#8A8478">26.4%</text><circle cx="147.5" cy="104.5" r="3.4" fill="#78612C"/><text x="155.5" y="108.0" class="lang-name">AutoHotkey</text><text x="256.0" y="108.0" text-anchor="end" class="lang-pct mono" fill="#8A8478">3.7%</text><circle cx="147.5" cy="132.5" r="3.4" fill="#8A8478"/><text x="155.5" y="136.0" class="lang-name">Python</text><text x="256.0" y="136.0" text-anchor="end" class="lang-pct mono" fill="#8A8478">3.6%</text><circle cx="147.5" cy="160.5" r="3.4" fill="#4D473C"/><text x="155.5" y="164.0" class="lang-name">C++</text><text x="256.0" y="164.0" text-anchor="end" class="lang-pct mono" fill="#8A8478">2.5%</text>
+  <text x="20" y="191" class="card-foot mono">5 PUBLIC REPOS · WEIGHTED</text>
+</svg>

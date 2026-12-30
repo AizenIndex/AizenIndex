@@ -1,0 +1,62 @@
+name: Update Profile Dashboard
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: profile-dashboard
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate Obsidian & Gold contribution snake
+        uses: Platane/snk/svg-only@v3
+        with:
+          github_user_name: AizenIndex
+          outputs: |
+            dist/snake-raw.svg?palette=github-dark&color_snake=#FFF3C4&color_dots=#141310,#3D3219,#735C26,#B5903B,#F0CE75
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate framed bento SVG cards
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Optional: add a PAT secret named METRICS_TOKEN to include private commit counts
+          # (private repo names, languages, and descriptions remain strictly hidden).
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+          # Optional: uncomment after adding LASTFM_USERNAME + LASTFM_API_KEY secrets
+          # and uncommenting the Last.fm block in .github/scripts/generate_cards.py.
+          # LASTFM_USERNAME: ${{ secrets.LASTFM_USERNAME }}
+          # LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+        run: |
+          python3 .github/scripts/generate_cards.py \
+            --user AizenIndex \
+            --snake dist/snake-raw.svg \
+            --out-dir assets/generated
+
+      - name: Commit updated SVG assets
+        run: |
+          git add -- assets/generated/*.svg
+          if git diff --cached --quiet; then
+            echo "No visual changes to commit."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore: refresh profile bento cards [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
