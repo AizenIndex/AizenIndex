@@ -411,16 +411,44 @@ def scope_snake_svg(raw_xml: str, prefix: str = "snk-") -> tuple[str, str]:
                 st,
             )
 
-        # Rename class selectors inside CSS (skip decimal numbers like `.5%` and `.5px`)
+        # Rename class selectors inside CSS (handles chained selectors like `.c.c0`,
+        # `.s.s0`, `.u.u0` safely by replacing only outside property values).
         if class_map:
-            # Split out declaration blocks so we only rename selectors outside `{...}`
-            # Actually safe to match `.<ident>` when not preceded by digit/ident and not inside keyframe %
             cls_pat = "|".join(re.escape(c) for c in sorted(class_map, key=len, reverse=True))
-            st = re.sub(
-                rf"(?<![\w-])\.({cls_pat})(?![\w-])",
-                lambda m: "." + class_map[m.group(1)],
-                st,
-            )
+            # Only match `.ident` in selector position (outside `{ ... }` declaration bodies)
+            # — also skips `@keyframes` blocks whose inner braces hold percentages.
+            out_parts: list[str] = []
+            depth = 0
+            i = 0
+            n = len(st)
+            while i < n:
+                ch = st[i]
+                if ch == "{":
+                    depth += 1
+                    out_parts.append(ch)
+                    i += 1
+                elif ch == "}":
+                    depth = max(0, depth - 1)
+                    out_parts.append(ch)
+                    i += 1
+                elif depth == 0:
+                    j = st.find("{", i)
+                    if j == -1:
+                        seg = st[i:]
+                        i = n
+                    else:
+                        seg = st[i:j]
+                        i = j
+                    seg = re.sub(
+                        rf"\.({cls_pat})(?![\w-])",
+                        lambda m: "." + class_map[m.group(1)],
+                        seg,
+                    )
+                    out_parts.append(seg)
+                else:
+                    out_parts.append(ch)
+                    i += 1
+            st = "".join(out_parts)
 
         # Rename url(#id) references inside CSS
         if id_map:
@@ -589,7 +617,7 @@ def snake_panel(w: float, h: float, snake_xml: str, year_contributions: int | No
             w, pad_x, "Contribution snake", T.ICON_CALENDAR,
             right_html=right_html, title_y=32, line_y=48, icon_size=18, title_size=17.5,
         )
-        snake_node = embed_snake_markup(snake_xml, pad_x - 2, 55, w - pad_x * 2 + 4, 80, prefix=f"{prefix}snk-")
+        snake_node = embed_snake_markup(snake_xml, pad_x - 2, 55, w - pad_x * 2 + 4, 80, prefix=f"{prefix}-snk-")
         foot = ""
         if year_contributions is not None:
             foot = (
@@ -625,7 +653,7 @@ def snake_panel(w: float, h: float, snake_xml: str, year_contributions: int | No
         w, pad_x, "Contribution snake", T.ICON_CALENDAR,
         right_html=right_html, title_y=29, line_y=45, icon_size=16, title_size=14.5,
     )
-    snake_node = embed_snake_markup(snake_xml, pad_x, 51, w - pad_x * 2, 136, prefix=f"{prefix}snk-")
+    snake_node = embed_snake_markup(snake_xml, pad_x, 51, w - pad_x * 2, 136, prefix=f"{prefix}-snk-")
     return f"""{T.card_frame(w, h)}
     {header}
     {snake_node}"""
