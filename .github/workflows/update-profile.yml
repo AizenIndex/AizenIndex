@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Generate framed bento SVG cards
+      - name: Build unified desktop & mobile dashboard SVGs
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # Optional: add a PAT secret named METRICS_TOKEN to include private commit counts
@@ -51,12 +51,12 @@ jobs:
 
       - name: Commit updated SVG assets
         run: |
-          git add -- assets/generated/*.svg
+          git add -A -- assets/generated/
           if git diff --cached --quiet; then
             echo "No visual changes to commit."
             exit 0
           fi
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "chore: refresh profile bento cards [skip ci]"
+            commit -m "chore: refresh unified profile dashboard [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"

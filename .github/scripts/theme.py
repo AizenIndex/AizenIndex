@@ -5,18 +5,21 @@ from html import escape
 SVG_NS = "http://www.w3.org/2000/svg"
 
 # Unified Obsidian & Gold Palette
+CANVAS_BG = "#060709"
 BG = "#0A0B0E"
+CARD_BG_OPACITY = "0.88"
 CELL_EMPTY = "#141310"
 BORDER = "#242018"
+OUTER_BORDER = "#2A241A"
 DIVIDER = "#C8A24B"
-DIVIDER_OPACITY = "0.18"
+DIVIDER_OPACITY = "0.20"
 CORNER_GOLD = "#D4AF37"
-CORNER_OPACITY = "0.40"
+CORNER_OPACITY = "0.42"
 
 TEXT_PRIMARY = "#F2EDE2"
 TEXT_BODY = "#C9C2B4"
 TEXT_MUTED = "#8A8478"
-TEXT_DIM = "#635E53"
+TEXT_DIM = "#686257"
 
 GOLD_PALE = "#FFF3C4"
 GOLD_BRIGHT = "#E5C573"
@@ -37,11 +40,22 @@ LANG_COLORS = (
     "#4D473C",  # Dark obsidian-stone
 )
 
-# Geometry tokens
+# Unified 2-image layout geometry tokens
+OUTER_RX = 12
 CARD_RX = 10
-FULL_WIDTH = 860
-COL_WIDTH = 276  # 3 * 276 + 2 * 16 = 860 exact match
-COL_HEIGHT = 208
+
+DESKTOP_WIDTH = 840
+DESKTOP_HERO_HEIGHT = 352
+DESKTOP_PAD = 15
+DESKTOP_GAP = 12
+DESKTOP_COL_W = 262  # 3 * 262 + 2 * 12 = 810; 15 + 810 + 15 = 840 exact
+DESKTOP_INNER_W = DESKTOP_WIDTH - DESKTOP_PAD * 2  # 810
+
+MOBILE_WIDTH = 420
+MOBILE_HERO_HEIGHT = 216
+MOBILE_PAD = 12
+MOBILE_GAP = 12
+MOBILE_INNER_W = MOBILE_WIDTH - MOBILE_PAD * 2  # 396
 
 # Self-contained system typography (zero external font URLs)
 FONT_SANS = (
@@ -105,8 +119,8 @@ def icon_svg(x: float, y: float, path: str, size: float = 14,
     )
 
 
-def corner_brackets(width: float, height: float, inset: float = 7.5,
-                    arm: float = 9.5, color: str = CORNER_GOLD,
+def corner_brackets(width: float, height: float, inset: float = 7.0,
+                    arm: float = 9.0, color: str = CORNER_GOLD,
                     opacity: str = CORNER_OPACITY,
                     stroke_width: float = 1.1) -> str:
     """Render minimal L-shaped gold corner-bracket accents matching the hero banner."""
@@ -126,33 +140,141 @@ def corner_brackets(width: float, height: float, inset: float = 7.5,
 
 
 def card_frame(width: float, height: float, rx: int = CARD_RX,
-               bg: str = BG, border: str = BORDER,
-               brackets: bool = True, inset: float = 7.5,
-               arm: float = 9.5) -> str:
-    """Render the shared Obsidian & Gold rounded card container and brackets."""
+               bg: str = BG, bg_opacity: str = CARD_BG_OPACITY,
+               border: str = BORDER, brackets: bool = True,
+               inset: float = 7.0, arm: float = 9.0) -> str:
+    """Render the shared semi-transparent Obsidian & Gold glass panel container."""
     parts = [
         f'<rect x="0.5" y="0.5" width="{width - 1:.1f}" height="{height - 1:.1f}" '
-        f'rx="{rx}" fill="{bg}" stroke="{border}" stroke-width="1"/>'
+        f'rx="{rx}" fill="{bg}" fill-opacity="{bg_opacity}" stroke="{border}" stroke-width="1"/>',
+        f'<line x1="{rx}" y1="1.1" x2="{width - rx:.1f}" y2="1.1" '
+        f'stroke="{GOLD_BRIGHT}" stroke-opacity="0.09" stroke-width="0.8"/>',
     ]
     if brackets:
         parts.append(corner_brackets(width, height, inset=inset, arm=arm))
-    return "\n  ".join(parts)
+    return "\n    ".join(parts)
 
 
 def card_header(width: float, pad_x: float, title: str, icon_path: str,
                 right_html: str = "", title_y: float = 29,
-                line_y: float = 46, icon_size: float = 15,
-                title_size: float = 13.5) -> str:
+                line_y: float = 46, icon_size: float = 16,
+                title_size: float = 14.5) -> str:
     """Render a consistent header bar (icon + title + faint gold hairline)."""
-    icon_y = title_y - icon_size + 2.2
+    icon_y = title_y - icon_size + 2.4
     return (
-        f'{icon_svg(pad_x, icon_y, icon_path, size=icon_size, stroke=GOLD_MID, stroke_width=1.75)}'
+        f'{icon_svg(pad_x, icon_y, icon_path, size=icon_size, stroke=GOLD_MID, stroke_width=1.8)}'
         f'<text x="{pad_x + icon_size + 8:.1f}" y="{title_y:.1f}" '
-        f'class="card-title" font-size="{title_size}">{escape(title)}</text>'
+        f'class="card-title" font-size="{title_size:.1f}">{escape(title)}</text>'
         f'{right_html}'
         f'<line x1="{pad_x:.1f}" y1="{line_y:.1f}" x2="{width - pad_x:.1f}" y2="{line_y:.1f}" '
         f'stroke="{DIVIDER}" stroke-opacity="{DIVIDER_OPACITY}" stroke-width="1"/>'
     )
+
+
+def canvas_backdrop_defs(prefix: str, width: int, height: int) -> str:
+    """Shared gradients, grid pattern, and clip mask for the unified dashboard canvas."""
+    return f"""
+    <clipPath id="{prefix}-canvas-clip">
+      <rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="{OUTER_RX}"/>
+    </clipPath>
+    <pattern id="{prefix}-grid-minor" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="{GOLD_MID}" stroke-opacity="0.09" stroke-width="0.6"/>
+    </pattern>
+    <pattern id="{prefix}-grid-major" width="96" height="96" patternUnits="userSpaceOnUse">
+      <path d="M 96 0 L 0 0 0 96" fill="none" stroke="{GOLD_BRIGHT}" stroke-opacity="0.14" stroke-width="0.8"/>
+      <circle cx="0" cy="0" r="1.2" fill="{GOLD_BRIGHT}" fill-opacity="0.22"/>
+    </pattern>
+    <radialGradient id="{prefix}-glow-tr" cx="84%" cy="18%" r="54%">
+      <stop offset="0%" stop-color="{GOLD_MID}" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="{GOLD_DEEP}" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="{CANVAS_BG}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="{prefix}-glow-bl" cx="16%" cy="82%" r="58%">
+      <stop offset="0%" stop-color="{GOLD_MID}" stop-opacity="0.13"/>
+      <stop offset="55%" stop-color="{GOLD_DEEP}" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="{CANVAS_BG}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="{prefix}-glow-mid" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="{GOLD_BRIGHT}" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="{CANVAS_BG}" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="{prefix}-diag-wash" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="{GOLD_BRIGHT}" stop-opacity="0.05"/>
+      <stop offset="48%" stop-color="{GOLD_MID}" stop-opacity="0.0"/>
+      <stop offset="100%" stop-color="{GOLD_DEEP}" stop-opacity="0.06"/>
+    </linearGradient>
+    <radialGradient id="{prefix}-vignette" cx="50%" cy="50%" r="68%">
+      <stop offset="55%" stop-color="{CANVAS_BG}" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#020203" stop-opacity="0.58"/>
+    </radialGradient>
+    <linearGradient id="{prefix}-kanji-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="{GOLD_BRIGHT}" stop-opacity="0.12"/>
+      <stop offset="55%" stop-color="{GOLD_MID}" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="{GOLD_DEEP}" stop-opacity="0.03"/>
+    </linearGradient>"""
+
+
+def canvas_backdrop_layers(prefix: str, width: int, height: int,
+                           mobile: bool = False) -> str:
+    """Render one continuous atmospheric Obsidian & Gold backdrop behind all cards."""
+    if mobile:
+        arc_cx, arc_cy, r1, r2 = width * 0.72, height * 0.34, 150, 218
+        k_main = (
+            f'<text x="{width * 0.50:.0f}" y="295" text-anchor="middle" '
+            f'class="cjk" font-size="164" font-weight="700" letter-spacing="14" '
+            f'fill="url(#{prefix}-kanji-grad)">藍染</text>'
+        )
+        k_sub = (
+            f'<text x="{width * 0.50:.0f}" y="780" text-anchor="middle" '
+            f'class="cjk" font-size="122" font-weight="700" letter-spacing="10" '
+            f'fill="url(#{prefix}-kanji-grad)" opacity="0.78">惣右介</text>'
+        )
+    else:
+        arc_cx, arc_cy, r1, r2 = width * 0.78, height * 0.32, 220, 315
+        k_main = (
+            f'<text x="{width - 178}" y="268" text-anchor="middle" '
+            f'class="cjk" font-size="192" font-weight="700" letter-spacing="16" '
+            f'fill="url(#{prefix}-kanji-grad)">藍染</text>'
+        )
+        k_sub = (
+            f'<text x="195" y="{height - 62}" text-anchor="middle" '
+            f'class="cjk" font-size="136" font-weight="700" letter-spacing="12" '
+            f'fill="url(#{prefix}-kanji-grad)" opacity="0.72">惣右介</text>'
+        )
+
+    # Sparse subtle gold dust motes across the canvas (visible in gutters & margins)
+    motes = (
+        (0.08, 0.04, 1.1), (0.31, 0.02, 0.9), (0.64, 0.03, 1.2), (0.93, 0.06, 1.0),
+        (0.03, 0.31, 1.0), (0.97, 0.29, 1.2), (0.50, 0.30, 0.9), (0.04, 0.64, 1.1),
+        (0.96, 0.66, 0.9), (0.33, 0.645, 1.15), (0.67, 0.645, 1.0), (0.12, 0.97, 1.0),
+        (0.52, 0.98, 1.1), (0.89, 0.97, 0.95),
+    )
+    mote_svg = "".join(
+        f'<circle cx="{mx * width:.1f}" cy="{my * height:.1f}" r="{mr:.2f}" '
+        f'fill="{GOLD_BRIGHT}" fill-opacity="0.28"/>'
+        for mx, my, mr in motes
+    )
+
+    return f"""
+  <g clip-path="url(#{prefix}-canvas-clip)" aria-hidden="true">
+    <rect width="{width}" height="{height}" fill="{CANVAS_BG}"/>
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-glow-tr)"/>
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-glow-bl)"/>
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-glow-mid)"/>
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-diag-wash)"/>
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-grid-minor)"/>
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-grid-major)"/>
+    <!-- Delicate drafting lines & astrolabe rings -->
+    <line x1="0" y1="{height * 0.28:.1f}" x2="{width}" y2="{height * 0.12:.1f}" stroke="{GOLD_MID}" stroke-opacity="0.09" stroke-width="0.9"/>
+    <line x1="0" y1="{height * 0.72:.1f}" x2="{width}" y2="{height * 0.88:.1f}" stroke="{GOLD_MID}" stroke-opacity="0.075" stroke-width="0.9"/>
+    <circle cx="{arc_cx:.1f}" cy="{arc_cy:.1f}" r="{r1}" fill="none" stroke="{GOLD_MID}" stroke-opacity="0.11" stroke-width="0.9"/>
+    <circle cx="{arc_cx:.1f}" cy="{arc_cy:.1f}" r="{r2}" fill="none" stroke="{GOLD_BRIGHT}" stroke-opacity="0.07" stroke-width="0.9" stroke-dasharray="3 7"/>
+    <!-- Low-opacity Japanese kanji watermark calligraphy -->
+    {k_main}
+    {k_sub}
+    {mote_svg}
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-vignette)"/>
+  </g>"""
 
 
 def base_css() -> str:
@@ -164,8 +286,8 @@ def base_css() -> str:
     }}
     .card-title {{
       fill: {TEXT_PRIMARY};
-      font-weight: 600;
-      letter-spacing: -0.2px;
+      font-weight: 620;
+      letter-spacing: -0.25px;
     }}
     .mono {{
       font-family: {FONT_MONO};

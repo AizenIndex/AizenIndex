@@ -1,4 +1,4 @@
-"""Build Tier 1 (assets/hero.svg) and Tier 2 (assets/profile-card.svg)."""
+"""Build Tier 1 animated hero banners for desktop (hero.svg) and mobile (hero-mobile.svg)."""
 
 from base64 import b64encode
 import io
@@ -18,257 +18,368 @@ BANNER_SRC = REPO_ROOT / "aizen_banner_dark.png"
 ASSETS_DIR = REPO_ROOT / "assets"
 
 
-def encode_banner_data_uri(src: Path) -> tuple[str, int]:
-    """Optimize the existing Aizen banner to compact WebP (PNG fallback)."""
+def clean_inner_brackets(im):
+    """Remove only the original 1px corner L-brackets in memory so outer SVG brackets stand alone."""
+    import numpy as np
+    from PIL import Image
+
+    arr = np.array(im.convert("RGB"), dtype=np.int16)
+    h, w, _ = arr.shape
+    regions = (
+        (0, 70, 0, 70),
+        (0, 70, w - 70, w),
+        (h - 70, h, 0, 70),
+        (h - 70, h, w - 70, w),
+    )
+    for y0, y1, x0, x1 in regions:
+        sub = arr[y0:y1, x0:x1]
+        # Exact gold bracket tone RGB (130, 105, 58) with tight tolerance
+        mask = (
+            (np.abs(sub[:, :, 0] - 130) < 22)
+            & (np.abs(sub[:, :, 1] - 105) < 22)
+            & (np.abs(sub[:, :, 2] - 58) < 22)
+        )
+        ys, xs = np.where(mask)
+        for ry, rx in zip(ys, xs):
+            ay, ax = y0 + ry, x0 + rx
+            # Sample clean adjacent dark pixels (offset by 2px away from the 1px arm)
+            samples = []
+            for dy, dx in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                ny, nx = ay + dy, ax + dx
+                if 0 <= ny < h and 0 <= nx < w:
+                    px = arr[ny, nx]
+                    if not (
+                        abs(int(px[0]) - 130) < 22
+                        and abs(int(px[1]) - 105) < 22
+                        and abs(int(px[2]) - 58) < 22
+                    ):
+                        samples.append(px)
+            if samples:
+                arr[ay, ax] = np.mean(samples, axis=0).astype(np.int16)
+            else:
+                arr[ay, ax] = [0, 0, 0]
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB")
+
+
+def encode_banner_data_uri(src: Path, target_width: int | None = None,
+                           quality: int = 92) -> tuple[str, int]:
+    """Optimize the existing Aizen banner (brackets cleaned in memory) to compact WebP."""
     try:
         from PIL import Image
 
         with Image.open(src) as im:
-            rgb = im.convert("RGB")
+            rgb = clean_inner_brackets(im)
+            if target_width and rgb.width > target_width:
+                target_height = round(rgb.height * (target_width / rgb.width))
+                rgb = rgb.resize((target_width, target_height), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
-            rgb.save(buf, format="WEBP", quality=92, method=6)
+            rgb.save(buf, format="WEBP", quality=quality, method=6)
             raw = buf.getvalue()
             return "data:image/webp;base64," + b64encode(raw).decode("ascii"), len(raw)
-    except Exception:
+    except Exception as exc:
+        print(f"Warning: WebP optimization unavailable ({exc}); embedding original PNG.")
         raw = src.read_bytes()
         return "data:image/png;base64," + b64encode(raw).decode("ascii"), len(raw)
 
 
-def generate_embers(width: float, height: float, count: int = 30) -> tuple[str, str]:
+def generate_embers(width: float, height: float, count: int, prefix: str,
+                    seed: int, scale: float = 1.0) -> tuple[str, str]:
     """Generate deterministic drifting golden embers / reiatsu motes (pure CSS)."""
-    rng = random.Random(20260620)
+    rng = random.Random(seed)
     css_rules = []
     elements = []
 
     for i in range(count):
-        # Concentrate subtly near left ember field and right Aizen silhouette
         band = i % 3
         if band == 0:
-            cx = rng.uniform(28, 390)
+            cx = rng.uniform(width * 0.03, width * 0.46)
         elif band == 1:
-            cx = rng.uniform(500, 825)
+            cx = rng.uniform(width * 0.57, width * 0.96)
         else:
-            cx = rng.uniform(45, 815)
+            cx = rng.uniform(width * 0.05, width * 0.95)
 
-        cy = rng.uniform(height * 0.56, height * 0.99)
-        r = rng.choices([0.75, 1.05, 1.35, 1.75, 2.2], weights=[28, 30, 22, 13, 7])[0]
-        rise = rng.uniform(95, 215)
-        drift_x = rng.uniform(-22, 26)
-        dur = rng.uniform(7.5, 15.5)
+        cy = rng.uniform(height * 0.54, height * 0.99)
+        r = rng.choices([0.8, 1.15, 1.5, 1.9, 2.3], weights=[28, 30, 22, 13, 7])[0] * scale
+        rise = rng.uniform(height * 0.36, height * 0.80)
+        drift_x = rng.uniform(-24 * scale, 28 * scale)
+        dur = rng.uniform(7.5, 15.0)
         delay = -rng.uniform(0, dur)
-        peak_op = rng.uniform(0.50, 0.92) if r < 1.8 else rng.uniform(0.32, 0.65)
+        peak_op = rng.uniform(0.50, 0.92) if r < 1.85 * scale else rng.uniform(0.32, 0.65)
         color = rng.choices(
             [T.GOLD_PALE, T.GOLD_BRIGHT, T.GOLD_MID, "#DFB85A"],
-            weights=[20, 38, 28, 14],
+            weights=[22, 38, 26, 14],
         )[0]
         soft = i % 5 == 0
-        filt = ' filter="url(#hero-ember-glow)"' if soft else ""
+        filt = f' filter="url(#{prefix}-ember-glow)"' if soft else ""
 
         css_rules.append(
-            f"@keyframes he{i} {{"
+            f"@keyframes {prefix}e{i} {{"
             f" 0% {{ transform: translate(0px, 0px) scale(0.75); opacity: 0; }}"
             f" 16% {{ opacity: {peak_op:.2f}; }}"
             f" 78% {{ opacity: {peak_op * 0.65:.2f}; }}"
             f" 100% {{ transform: translate({drift_x:.1f}px, -{rise:.1f}px) scale(0.35); opacity: 0; }}"
             f"}}"
-            f" .he{i} {{ animation: he{i} {dur:.2f}s ease-in-out {delay:.2f}s infinite; "
+            f" .{prefix}e{i} {{ animation: {prefix}e{i} {dur:.2f}s ease-in-out {delay:.2f}s infinite; "
             f"transform-box: fill-box; transform-origin: center; }}"
         )
         elements.append(
-            f'<circle class="he{i}" cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.2f}" '
+            f'<circle class="{prefix}e{i}" cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.2f}" '
             f'fill="{color}" opacity="{peak_op * 0.55:.2f}"{filt}/>'
         )
 
-    # Add 5 faint horizontal ambient reiatsu wisps drifting across the backdrop
     for j in range(5):
-        wx = rng.uniform(80, 740)
-        wy = rng.uniform(70, 225)
-        wrx = rng.uniform(18, 38)
-        wry = rng.uniform(0.6, 1.0)
+        wx = rng.uniform(width * 0.09, width * 0.87)
+        wy = rng.uniform(height * 0.18, height * 0.82)
+        wrx = rng.uniform(18, 38) * scale
+        wry = rng.uniform(0.6, 1.0) * scale
         dur = rng.uniform(11, 18)
         delay = -rng.uniform(0, dur)
         css_rules.append(
-            f"@keyframes hw{j} {{"
-            f" 0% {{ transform: translateX(-18px); opacity: 0; }}"
-            f" 35%, 65% {{ opacity: 0.16; }}"
-            f" 100% {{ transform: translateX(30px); opacity: 0; }}"
+            f"@keyframes {prefix}w{j} {{"
+            f" 0% {{ transform: translateX({-18 * scale:.1f}px); opacity: 0; }}"
+            f" 35%, 65% {{ opacity: 0.18; }}"
+            f" 100% {{ transform: translateX({30 * scale:.1f}px); opacity: 0; }}"
             f"}}"
-            f" .hw{j} {{ animation: hw{j} {dur:.2f}s ease-in-out {delay:.2f}s infinite; }}"
+            f" .{prefix}w{j} {{ animation: {prefix}w{j} {dur:.2f}s ease-in-out {delay:.2f}s infinite; }}"
         )
         elements.append(
-            f'<ellipse class="hw{j}" cx="{wx:.1f}" cy="{wy:.1f}" rx="{wrx:.1f}" ry="{wry:.2f}" '
+            f'<ellipse class="{prefix}w{j}" cx="{wx:.1f}" cy="{wy:.1f}" rx="{wrx:.1f}" ry="{wry:.2f}" '
             f'fill="{T.GOLD_BRIGHT}" opacity="0"/>'
         )
 
     return "\n    ".join(css_rules), "\n    ".join(elements)
 
 
-def build_hero_svg(output_path: Path) -> None:
-    """Render Tier 1 animated hero banner embedding aizen_banner_dark artwork."""
-    w, h = T.FULL_WIDTH, 286.0
-    data_uri, raw_bytes = encode_banner_data_uri(BANNER_SRC)
+def build_hero_variant(output_path: Path, width: int, height: int,
+                       prefix: str, target_img_w: int | None,
+                       ember_count: int, seed: int, mobile: bool = False) -> None:
+    """Render an animated Obsidian & Gold hero banner framed taller around aizen_banner_dark."""
+    data_uri, raw_bytes = encode_banner_data_uri(BANNER_SRC, target_width=target_img_w)
 
-    # Rounded perimeter length for border sheen stroke-dasharray math
-    # Approximate rectangle perimeter with rx=10: 2*(w-1) + 2*(h-1) - 8*r + 2*pi*r
-    rx = T.CARD_RX
-    perim = 2 * (w - 1) + 2 * (h - 1) - 8 * rx + 2 * math.pi * rx
+    # Preserve exact 3:1 aspect ratio of aizen_banner_dark.png centered in the bolder frame
+    img_w = float(width)
+    img_h = img_w / 3.0
+    img_y = (height - img_h) / 2.0
 
-    ember_css, ember_nodes = generate_embers(w, h, count=30)
+    # Key focal positions scaled from the 1500x500 artwork
+    kanji_cx = img_w * (422.0 / 1500.0)
+    kanji_cy = img_y + img_h * (222.0 / 500.0)
+    right_cx = img_w * (1110.0 / 1500.0)
+    right_cy = img_y + img_h * (340.0 / 500.0)
+    div_x = img_w * (803.0 / 1500.0)
+    div_y0 = img_y + img_h * (90.0 / 500.0)
+    div_y1 = img_y + img_h * (410.0 / 500.0)
 
-    # Align subtle sheen brackets to the existing banner brackets (20px / 1500px * 860 = 11.47px)
-    bx, by, b_arm = 11.5, 11.5, 16.0
-    bracket_d = (
-        f"M{bx} {by + b_arm}V{by}H{bx + b_arm}"
-        f"M{w - bx - b_arm} {by}H{w - bx}V{by + b_arm}"
-        f"M{w - bx} {h - by - b_arm}V{h - by}H{w - bx - b_arm}"
-        f"M{bx + b_arm} {h - by}H{bx}V{h - by - b_arm}"
+    rx = T.OUTER_RX
+    perim = 2 * (width - 1) + 2 * (height - 1) - 8 * rx + 2 * math.pi * rx
+    scale = 0.72 if mobile else 1.0
+    ember_css, ember_nodes = generate_embers(
+        width, height, count=ember_count, prefix=prefix, seed=seed, scale=scale
     )
 
-    svg = f"""<svg xmlns="{T.SVG_NS}" width="{int(w)}" height="{int(h)}" viewBox="0 0 {int(w)} {int(h)}" role="img" aria-label="藍染 惣右介 · AizenIndex">
+    bx, by, b_arm = (8.5, 8.5, 13.0) if mobile else (11.0, 11.0, 18.0)
+    bracket_d = (
+        f"M{bx} {by + b_arm}V{by}H{bx + b_arm}"
+        f"M{width - bx - b_arm} {by}H{width - bx}V{by + b_arm}"
+        f"M{width - bx} {height - by - b_arm}V{height - by}H{width - bx - b_arm}"
+        f"M{bx + b_arm} {height - by}H{bx}V{height - by - b_arm}"
+    )
+
+    # Subtle ambient top & bottom hairline bands so the taller frame feels intentional
+    band_top_y = max(14.0, img_y * 0.55)
+    band_bot_y = height - band_top_y
+    stamp_size = 7.5 if mobile else 8.8
+    grid_step = 24
+
+    svg = f"""<svg xmlns="{T.SVG_NS}" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="藍染 惣右介 · AizenIndex">
   <title>藍染 惣右介 · AizenIndex</title>
   <defs>
-    <clipPath id="hero-clip">
-      <rect x="0.5" y="0.5" width="{w - 1:.1f}" height="{h - 1:.1f}" rx="{rx}"/>
+    <clipPath id="{prefix}-clip">
+      <rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="{rx}"/>
     </clipPath>
 
-    <radialGradient id="hero-aura-kanji" cx="50%" cy="50%" r="50%">
+    <pattern id="{prefix}-micro-grid" width="{grid_step}" height="{grid_step}" patternUnits="userSpaceOnUse">
+      <path d="M {grid_step} 0 L 0 0 0 {grid_step}" fill="none" stroke="{T.GOLD_MID}" stroke-opacity="0.055" stroke-width="0.6"/>
+    </pattern>
+
+    <radialGradient id="{prefix}-aura-kanji" cx="50%" cy="50%" r="50%">
       <stop offset="0%" stop-color="{T.GOLD_BRIGHT}" stop-opacity="0.34"/>
-      <stop offset="45%" stop-color="{T.GOLD_MID}" stop-opacity="0.12"/>
+      <stop offset="48%" stop-color="{T.GOLD_MID}" stop-opacity="0.12"/>
       <stop offset="100%" stop-color="{T.GOLD_MID}" stop-opacity="0"/>
     </radialGradient>
 
-    <radialGradient id="hero-aura-right" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="{T.GOLD_MID}" stop-opacity="0.16"/>
+    <radialGradient id="{prefix}-aura-right" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="{T.GOLD_MID}" stop-opacity="0.17"/>
       <stop offset="60%" stop-color="{T.GOLD_DEEP}" stop-opacity="0.05"/>
       <stop offset="100%" stop-color="{T.GOLD_DEEP}" stop-opacity="0"/>
     </radialGradient>
 
-    <linearGradient id="hero-divider-glow" x1="0" y1="0" x2="0" y2="1">
+    <radialGradient id="{prefix}-stage-glow" cx="50%" cy="52%" r="60%">
+      <stop offset="0%" stop-color="{T.GOLD_DEEP}" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#020203" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="{prefix}-edge-top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#020203" stop-opacity="0.96"/>
+      <stop offset="45%" stop-color="#020203" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="{prefix}-edge-bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="58%" stop-color="#040507" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="{T.CANVAS_BG}" stop-opacity="0.96"/>
+    </linearGradient>
+
+    <linearGradient id="{prefix}-div-ext" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="{T.GOLD_MID}" stop-opacity="0"/>
+      <stop offset="25%" stop-color="{T.GOLD_MID}" stop-opacity="0.22"/>
+      <stop offset="75%" stop-color="{T.GOLD_MID}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="{T.GOLD_MID}" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="{prefix}-divider-glow" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="{T.GOLD_PALE}" stop-opacity="0"/>
-      <stop offset="50%" stop-color="{T.GOLD_PALE}" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="{T.GOLD_PALE}" stop-opacity="0.88"/>
       <stop offset="100%" stop-color="{T.GOLD_PALE}" stop-opacity="0"/>
     </linearGradient>
 
-    <linearGradient id="hero-sheen-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+    <linearGradient id="{prefix}-sheen-grad" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="{T.GOLD_MID}" stop-opacity="0.0"/>
-      <stop offset="50%" stop-color="{T.GOLD_PALE}" stop-opacity="0.32"/>
+      <stop offset="50%" stop-color="{T.GOLD_PALE}" stop-opacity="0.30"/>
       <stop offset="100%" stop-color="{T.GOLD_MID}" stop-opacity="0.0"/>
     </linearGradient>
 
-    <linearGradient id="hero-bottom-vignette" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="{T.BG}" stop-opacity="0"/>
-      <stop offset="100%" stop-color="{T.BG}" stop-opacity="0.32"/>
-    </linearGradient>
-
-    <filter id="hero-ember-glow" x="-120%" y="-120%" width="340%" height="340%">
+    <filter id="{prefix}-ember-glow" x="-120%" y="-120%" width="340%" height="340%">
       <feGaussianBlur stdDeviation="1.4"/>
     </filter>
   </defs>
 
   <style>
-    @keyframes hero-breathe {{
-      0%, 100% {{ opacity: 0.34; transform: scale(0.96); }}
-      50% {{ opacity: 0.72; transform: scale(1.06); }}
+    @keyframes {prefix}-breathe {{
+      0%, 100% {{ opacity: 0.36; transform: scale(0.96); }}
+      50% {{ opacity: 0.74; transform: scale(1.06); }}
     }}
-    @keyframes hero-right-breathe {{
+    @keyframes {prefix}-right-breathe {{
       0%, 100% {{ opacity: 0.25; }}
       50% {{ opacity: 0.65; }}
     }}
-    @keyframes hero-divider-travel {{
-      0% {{ transform: translateY(-48px); opacity: 0; }}
+    @keyframes {prefix}-divider-travel {{
+      0% {{ transform: translateY({-42 * scale:.1f}px); opacity: 0; }}
       20% {{ opacity: 0.9; }}
       80% {{ opacity: 0.75; }}
-      100% {{ transform: translateY(156px); opacity: 0; }}
+      100% {{ transform: translateY({div_y1 - div_y0 - 30 * scale:.1f}px); opacity: 0; }}
     }}
-    @keyframes hero-border-sheen {{
+    @keyframes {prefix}-border-sheen {{
       0% {{ stroke-dashoffset: {perim:.1f}; opacity: 0; }}
-      8% {{ opacity: 0.7; }}
+      8% {{ opacity: 0.72; }}
       85% {{ opacity: 0.55; }}
       100% {{ stroke-dashoffset: 0; opacity: 0; }}
     }}
-    @keyframes hero-bracket-pulse {{
-      0%, 100% {{ stroke-opacity: 0.32; }}
-      50% {{ stroke-opacity: 0.68; }}
+    @keyframes {prefix}-bracket-pulse {{
+      0%, 100% {{ stroke-opacity: 0.36; }}
+      50% {{ stroke-opacity: 0.72; }}
     }}
-    @keyframes hero-scan {{
-      0% {{ transform: translateX(-220px); opacity: 0; }}
+    @keyframes {prefix}-scan {{
+      0% {{ transform: translateX({-220 * scale:.1f}px); opacity: 0; }}
       18% {{ opacity: 0.22; }}
       50% {{ opacity: 0.14; }}
       82% {{ opacity: 0.22; }}
-      100% {{ transform: translateX(1080px); opacity: 0; }}
+      100% {{ transform: translateX({width + 220 * scale:.1f}px); opacity: 0; }}
     }}
-    .hero-aura-l {{
-      animation: hero-breathe 7.2s ease-in-out infinite;
-      transform-origin: 242px 127px;
+    .{prefix}-aura-l {{
+      animation: {prefix}-breathe 7.2s ease-in-out infinite;
+      transform-origin: {kanji_cx:.1f}px {kanji_cy:.1f}px;
       mix-blend-mode: screen;
     }}
-    .hero-aura-r {{
-      animation: hero-right-breathe 9.4s ease-in-out -3.2s infinite;
+    .{prefix}-aura-r {{
+      animation: {prefix}-right-breathe 9.4s ease-in-out -3.2s infinite;
       mix-blend-mode: screen;
     }}
-    .hero-divider-glint {{
-      animation: hero-divider-travel 6.4s ease-in-out infinite;
+    .{prefix}-divider-glint {{
+      animation: {prefix}-divider-travel 6.4s ease-in-out infinite;
     }}
-    .hero-sheen-ring {{
-      stroke-dasharray: 210 {perim - 210:.1f};
-      animation: hero-border-sheen 11s linear infinite;
+    .{prefix}-sheen-ring {{
+      stroke-dasharray: {200 * scale:.1f} {perim - 200 * scale:.1f};
+      animation: {prefix}-border-sheen 11s linear infinite;
     }}
-    .hero-brackets {{
-      animation: hero-bracket-pulse 6.5s ease-in-out infinite;
+    .{prefix}-brackets {{
+      animation: {prefix}-bracket-pulse 6.5s ease-in-out infinite;
     }}
-    .hero-sweep {{
-      animation: hero-scan 14s ease-in-out -4s infinite;
+    .{prefix}-sweep {{
+      animation: {prefix}-scan 14s ease-in-out -4s infinite;
       mix-blend-mode: screen;
+    }}
+    .{prefix}-stamp {{
+      font-family: {T.FONT_MONO};
+      font-size: {stamp_size:.1f}px;
+      letter-spacing: 2.2px;
+      fill: {T.TEXT_MUTED};
+      opacity: 0.56;
     }}
     {ember_css}
     @media (prefers-reduced-motion: reduce) {{
-      .hero-aura-l, .hero-aura-r, .hero-divider-glint,
-      .hero-sheen-ring, .hero-brackets, .hero-sweep, circle, ellipse {{
+      .{prefix}-aura-l, .{prefix}-aura-r, .{prefix}-divider-glint,
+      .{prefix}-sheen-ring, .{prefix}-brackets, .{prefix}-sweep, circle, ellipse {{
         animation: none !important;
       }}
     }}
   </style>
 
-  <!-- Base obsidian surface -->
-  <rect x="0.5" y="0.5" width="{w - 1:.1f}" height="{h - 1:.1f}" rx="{rx}" fill="{T.BG}"/>
+  <!-- Deep obsidian stage -->
+  <rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="{rx}" fill="#020203"/>
 
-  <!-- Clipped artwork & animated atmospheric overlays -->
-  <g clip-path="url(#hero-clip)">
-    <image x="0" y="0" width="{int(w)}" height="{int(h)}" preserveAspectRatio="xMidYMid slice" href="{data_uri}"/>
+  <!-- Clipped artwork & continuous atmospheric layers -->
+  <g clip-path="url(#{prefix}-clip)">
+    <!-- Subtle texture in the expanded top & bottom frame margins -->
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-micro-grid)"/>
+    <rect width="{width}" height="{height}" fill="url(#{prefix}-stage-glow)"/>
 
-    <!-- Subtle breathing golden aura behind 藍染 惣右介 kanji -->
-    <ellipse class="hero-aura-l" cx="242" cy="127" rx="228" ry="66" fill="url(#hero-aura-kanji)" opacity="0.36"/>
+    <!-- Original AizenIndex banner centered uncropped with inner brackets removed -->
+    <image x="0" y="{img_y:.1f}" width="{img_w:.1f}" height="{img_h:.1f}" preserveAspectRatio="xMidYMid meet" href="{data_uri}"/>
+
+    <!-- Feather top & bottom seams into the obsidian frame -->
+    <rect x="0" y="0" width="{width}" height="{img_y + 24:.1f}" fill="url(#{prefix}-edge-top)"/>
+    <rect x="0" y="{img_y + img_h - 28:.1f}" width="{width}" height="{img_y + 28:.1f}" fill="url(#{prefix}-edge-bot)"/>
+
+    <!-- Subtle vertical divider extension tying artwork into taller frame -->
+    <line x1="{div_x:.1f}" y1="{band_top_y + 8:.1f}" x2="{div_x:.1f}" y2="{band_bot_y - 8:.1f}" stroke="url(#{prefix}-div-ext)" stroke-width="0.9"/>
+
+    <!-- Minimal frame typography inside the top breathing margin -->
+    <text x="{bx + 18:.1f}" y="{band_top_y + 4:.1f}" class="{prefix}-stamp">AIZENINDEX · ARCHIVE</text>
+    <text x="{width - bx - 18:.1f}" y="{band_top_y + 4:.1f}" text-anchor="end" class="{prefix}-stamp">OBSIDIAN · GOLD</text>
+
+    <!-- Subtle bottom hairline tying smoothly into the unified dashboard directly beneath -->
+    <line x1="{bx + 18:.1f}" y1="{band_bot_y:.1f}" x2="{width - bx - 18:.1f}" y2="{band_bot_y:.1f}" stroke="{T.GOLD_MID}" stroke-opacity="0.11" stroke-width="0.8"/>
+
+    <!-- Breathing golden aura behind 藍染 惣右介 kanji -->
+    <ellipse class="{prefix}-aura-l" cx="{kanji_cx:.1f}" cy="{kanji_cy:.1f}" rx="{222 * scale:.1f}" ry="{64 * scale:.1f}" fill="url(#{prefix}-aura-kanji)" opacity="0.38"/>
 
     <!-- Faint atmospheric warmth behind right silhouette -->
-    <ellipse class="hero-aura-r" cx="635" cy="195" rx="165" ry="95" fill="url(#hero-aura-right)" opacity="0.28"/>
+    <ellipse class="{prefix}-aura-r" cx="{right_cx:.1f}" cy="{right_cy:.1f}" rx="{162 * scale:.1f}" ry="{92 * scale:.1f}" fill="url(#{prefix}-aura-right)" opacity="0.28"/>
 
     <!-- Ultra-subtle diagonal gold mist sweep -->
     <g transform="skewX(-18)">
-      <rect class="hero-sweep" x="0" y="0" width="150" height="{int(h)}" fill="url(#hero-sheen-grad)" opacity="0"/>
+      <rect class="{prefix}-sweep" x="0" y="0" width="{145 * scale:.1f}" height="{height}" fill="url(#{prefix}-sheen-grad)" opacity="0"/>
     </g>
 
-    <!-- Drifting golden embers / reiatsu motes -->
+    <!-- Drifting golden embers / reiatsu motes across full taller canvas -->
     <g aria-hidden="true">
     {ember_nodes}
     </g>
 
-    <!-- Traveling glint along the banner's vertical gold divider (x=460.4, y=52..235) -->
-    <g clip-path="url(#hero-clip)">
-      <rect class="hero-divider-glint" x="459.7" y="54" width="1.4" height="58" rx="0.7" fill="url(#hero-divider-glow)" opacity="0"/>
-    </g>
-
-    <!-- Gentle obsidian bottom edge vignette to harmonize with Bento cards -->
-    <rect x="0" y="242" width="{int(w)}" height="44" fill="url(#hero-bottom-vignette)"/>
+    <!-- Traveling glint along the banner's vertical gold divider -->
+    <rect class="{prefix}-divider-glint" x="{div_x - 0.7:.1f}" y="{div_y0 + 4:.1f}" width="1.4" height="{56 * scale:.1f}" rx="0.7" fill="url(#{prefix}-divider-glow)" opacity="0"/>
   </g>
 
-  <!-- Outer rounded border matching Tiers 2–4 -->
-  <rect x="0.5" y="0.5" width="{w - 1:.1f}" height="{h - 1:.1f}" rx="{rx}" fill="none" stroke="{T.BORDER}" stroke-width="1"/>
+  <!-- Outer rounded border matching the unified dashboard -->
+  <rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="{rx}" fill="none" stroke="{T.OUTER_BORDER}" stroke-width="1"/>
 
   <!-- Periodic luminous gold border sheen -->
-  <rect class="hero-sheen-ring" x="0.5" y="0.5" width="{w - 1:.1f}" height="{h - 1:.1f}" rx="{rx}" fill="none" stroke="{T.GOLD_BRIGHT}" stroke-opacity="0.75" stroke-width="1.1" opacity="0"/>
+  <rect class="{prefix}-sheen-ring" x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="{rx}" fill="none" stroke="{T.GOLD_BRIGHT}" stroke-opacity="0.72" stroke-width="1.1" opacity="0"/>
 
-  <!-- Aligned corner-bracket highlight mirroring the banner's original frame -->
-  <path class="hero-brackets" d="{bracket_d}" fill="none" stroke="{T.CORNER_GOLD}" stroke-opacity="{T.CORNER_OPACITY}" stroke-width="1.1" stroke-linecap="square"/>
+  <!-- Single unified animated corner-bracket frame -->
+  <path class="{prefix}-brackets" d="{bracket_d}" fill="none" stroke="{T.CORNER_GOLD}" stroke-opacity="{T.CORNER_OPACITY}" stroke-width="1.15" stroke-linecap="square"/>
 </svg>
 """
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -279,168 +390,27 @@ def build_hero_svg(output_path: Path) -> None:
     )
 
 
-def build_profile_card(output_path: Path) -> None:
-    """Render Tier 2 full-width Identity & Tech Stack card with calligraphy watermark."""
-    w, h = T.FULL_WIDTH, 178
-
-    # Subtle geometric grid lines on the right side fading cleanly left-to-right
-    grid_lines = []
-    for gx in range(476, w + 1, 24):
-        grid_lines.append(f'<line x1="{gx}" y1="0" x2="{gx}" y2="{h}"/>')
-    for gy in range(22, h, 24):
-        grid_lines.append(f'<line x1="476" y1="{gy}" x2="{w}" y2="{gy}"/>')
-
-    # Delicate diagonal hairline accent inside the right watermark region
-    rows = [
-        (T.ICON_CODE, "Languages", ("Kotlin", "Python", "JavaScript", "AutoHotkey")),
-        (T.ICON_LAYERS, "Focus", ("Android", "Windows Utilities", "Web PWAs", "Fire TV")),
-        (T.ICON_CPU, "Stack", ("HTML/CSS", "Cloudflare", "GitHub Actions", "AI Tooling")),
-    ]
-
-    row_parts = []
-    for idx, (icon_path, key, values) in enumerate(rows):
-        y = 109 + idx * 24
-        # Build tspans with muted gold middot separators
-        spans = []
-        for vi, item in enumerate(values):
-            if vi > 0:
-                spans.append(f'<tspan fill="{T.GOLD_DEEP}" dx="2"> · </tspan>')
-            spans.append(f'<tspan fill="{T.TEXT_PRIMARY}" dx="{2 if vi > 0 else 0}">{T.xml_escape(item)}</tspan>')
-        row_parts.append(
-            f'{T.icon_svg(28, y - 11.5, icon_path, size=14, stroke=T.GOLD_MID, stroke_width=1.7)}'
-            f'<text x="51" y="{y}" class="meta-key">{T.xml_escape(key)}</text>'
-            f'<text x="148" y="{y}" class="meta-val">{"".join(spans)}</text>'
-        )
-
-    svg = f"""<svg xmlns="{T.SVG_NS}" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="藍染 · Dev — @AizenIndex">
-  <title>藍染 · Dev (@AizenIndex)</title>
-  <defs>
-    <clipPath id="prof-clip">
-      <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="{T.CARD_RX - 0.5}"/>
-    </clipPath>
-    <linearGradient id="prof-grid-fade" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#000000"/>
-      <stop offset="28%" stop-color="#555555"/>
-      <stop offset="100%" stop-color="#ffffff"/>
-    </linearGradient>
-    <mask id="prof-grid-mask">
-      <rect x="476" y="0" width="{w - 476}" height="{h}" fill="url(#prof-grid-fade)"/>
-    </mask>
-    <radialGradient id="prof-watermark-glow" cx="76%" cy="54%" r="36%">
-      <stop offset="0%" stop-color="{T.GOLD_MID}" stop-opacity="0.11"/>
-      <stop offset="65%" stop-color="{T.GOLD_DEEP}" stop-opacity="0.03"/>
-      <stop offset="100%" stop-color="{T.BG}" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="prof-kanji-fade" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="{T.GOLD_BRIGHT}" stop-opacity="0.12"/>
-      <stop offset="55%" stop-color="{T.GOLD_MID}" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="{T.GOLD_DEEP}" stop-opacity="0.02"/>
-    </linearGradient>
-    <linearGradient id="prof-rule-fade" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="{T.DIVIDER}" stop-opacity="0.28"/>
-      <stop offset="78%" stop-color="{T.DIVIDER}" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="{T.DIVIDER}" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-
-  <style>
-    {T.base_css()}
-    .prof-name {{
-      fill: {T.TEXT_PRIMARY};
-      font-size: 21px;
-      font-weight: 650;
-      letter-spacing: -0.35px;
-    }}
-    .prof-handle {{
-      fill: {T.TEXT_MUTED};
-      font-family: {T.FONT_MONO};
-      font-size: 12.5px;
-      font-weight: 400;
-    }}
-    .prof-tag {{
-      fill: {T.TEXT_BODY};
-      font-size: 13px;
-      font-weight: 400;
-      letter-spacing: 0.05px;
-    }}
-    .meta-key {{
-      fill: {T.TEXT_MUTED};
-      font-size: 12.2px;
-      font-weight: 500;
-      letter-spacing: 0.15px;
-    }}
-    .meta-val {{
-      fill: {T.TEXT_PRIMARY};
-      font-size: 12.4px;
-      font-weight: 450;
-    }}
-    .watermark-kanji {{
-      fill: url(#prof-kanji-fade);
-      font-family: {T.FONT_CJK};
-      font-size: 108px;
-      font-weight: 700;
-      letter-spacing: 10px;
-    }}
-    .stamp {{
-      fill: {T.TEXT_MUTED};
-      font-family: {T.FONT_MONO};
-      font-size: 9px;
-      letter-spacing: 1.8px;
-      opacity: 0.48;
-    }}
-    @keyframes prof-dot {{
-      0%, 100% {{ opacity: 0.45; }}
-      50% {{ opacity: 1; }}
-    }}
-    .prof-pulse {{
-      animation: prof-dot 3.4s ease-in-out infinite;
-    }}
-    @media (prefers-reduced-motion: reduce) {{
-      .prof-pulse {{ animation: none !important; }}
-    }}
-  </style>
-
-  <!-- Unified Obsidian & Gold Card Surface -->
-  {T.card_frame(w, h)}
-
-  <!-- Subtle Right-Side Texture & Calligraphy Watermark -->
-  <g clip-path="url(#prof-clip)" aria-hidden="true">
-    <rect x="440" y="0" width="420" height="{h}" fill="url(#prof-watermark-glow)"/>
-    <g stroke="{T.GOLD_MID}" stroke-opacity="0.09" stroke-width="0.7" mask="url(#prof-grid-mask)">
-      {''.join(grid_lines)}
-    </g>
-    <!-- Faint geometric diagonal axis -->
-    <line x1="598" y1="0" x2="730" y2="{h}" stroke="{T.GOLD_MID}" stroke-opacity="0.09" stroke-width="0.8"/>
-    <circle cx="678" cy="89" r="58" fill="none" stroke="{T.GOLD_MID}" stroke-opacity="0.065" stroke-width="0.8"/>
-    <circle cx="678" cy="89" r="76" fill="none" stroke="{T.GOLD_MID}" stroke-opacity="0.035" stroke-width="0.8" stroke-dasharray="2 5"/>
-    <!-- Low-opacity 藍染 calligraphy watermark -->
-    <text x="688" y="128" text-anchor="middle" class="watermark-kanji">藍染</text>
-    <text x="832" y="156" text-anchor="end" class="stamp">OBSIDIAN · INDEX</text>
-  </g>
-
-  <!-- Left Column: Identity -->
-  <text x="28" y="42" class="prof-name">藍染 · Dev<tspan class="prof-handle" dx="12">@AizenIndex</tspan></text>
-  <text x="28" y="65" class="prof-tag">Building tools from scratch <tspan fill="{T.GOLD_DEEP}">·</tspan> Everything works perfectly.</text>
-
-  <!-- Subtle top-right active status pill (right-aligned to match footer stamp) -->
-  <circle class="prof-pulse" cx="711" cy="34" r="2.5" fill="{T.GOLD_BRIGHT}"/>
-  <text x="832" y="37" text-anchor="end" class="stamp" style="opacity:0.65">SYSTEMS · ACTIVE</text>
-
-  <!-- Delicate gold fade divider -->
-  <line x1="28" y1="81" x2="590" y2="81" stroke="url(#prof-rule-fade)" stroke-width="1"/>
-
-  <!-- Aligned Tech Stack Rows -->
-  {''.join(row_parts)}
-</svg>
-"""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(svg, encoding="utf-8", newline="\n")
-    print(f"Wrote {output_path} ({output_path.stat().st_size:,} bytes)")
-
-
 def main() -> None:
-    build_hero_svg(ASSETS_DIR / "hero.svg")
-    build_profile_card(ASSETS_DIR / "profile-card.svg")
+    build_hero_variant(
+        ASSETS_DIR / "hero.svg",
+        width=T.DESKTOP_WIDTH,
+        height=T.DESKTOP_HERO_HEIGHT,
+        prefix="hd",
+        target_img_w=None,
+        ember_count=34,
+        seed=20260620,
+        mobile=False,
+    )
+    build_hero_variant(
+        ASSETS_DIR / "hero-mobile.svg",
+        width=T.MOBILE_WIDTH,
+        height=T.MOBILE_HERO_HEIGHT,
+        prefix="hm",
+        target_img_w=840,
+        ember_count=20,
+        seed=20260621,
+        mobile=True,
+    )
 
 
 if __name__ == "__main__":
